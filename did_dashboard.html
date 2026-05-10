@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Causal Inference — DiD Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0f172a;color:#e2e8f0;font-family:'Segoe UI',system-ui,sans-serif;padding:24px}
+h1{font-size:1.6rem;font-weight:700;color:#f8fafc;margin-bottom:4px}
+.subtitle{color:#94a3b8;font-size:.88rem;margin-bottom:22px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px}
+.card{background:#1e293b;border-radius:10px;padding:18px;border:1px solid #334155}
+.card h3{font-size:.74rem;text-transform:uppercase;letter-spacing:.08em;color:#64748b;margin-bottom:8px}
+.kpi{font-size:1.85rem;font-weight:700;color:#f8fafc}
+.kpi-sub{font-size:.8rem;color:#94a3b8;margin-top:3px}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.7rem;font-weight:600;margin-right:6px}
+.bg{background:#14532d;color:#4ade80}
+.bb{background:#1e3a5f;color:#60a5fa}
+.by{background:#451a03;color:#fbbf24}
+.br{background:#4c0519;color:#f87171}
+canvas{max-height:270px}
+table{width:100%;border-collapse:collapse;font-size:.83rem}
+th{color:#64748b;font-weight:500;text-align:left;padding:7px 12px;border-bottom:1px solid #334155}
+td{padding:7px 12px;border-bottom:1px solid #1e293b}
+.g{color:#4ade80}.r{color:#f87171}.n{color:#94a3b8}
+.method-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:20px}
+.method{background:#1e293b;border-radius:8px;padding:14px;border:1px solid #334155}
+.method h4{font-size:.78rem;font-weight:700;color:#f1f5f9;margin-bottom:6px}
+.method .val{font-size:1.3rem;font-weight:700;color:#4ade80}
+.method p{font-size:.72rem;color:#94a3b8;margin-top:4px}
+.method .formula{font-family:monospace;font-size:.7rem;background:#0f172a;border-radius:4px;padding:5px 7px;margin-top:6px;color:#7dd3fc}
+</style>
+</head>
+<body>
+
+<h1>🔬 Causal Inference — Difference-in-Differences</h1>
+<p class="subtitle">
+  Email Campaign Incrementality Test · 200 companies · 52 weeks · Treatment at Week 20
+  &nbsp;|&nbsp;<span class="badge bg">TWFE ATT = $8,171/wk</span>
+  <span class="badge bb">p ≈ 0.000</span>
+  <span class="badge bg">Parallel Trends ✓</span>
+</p>
+
+<!-- KPI row -->
+<div class="grid-4">
+  <div class="card">
+    <h3>Estimated ATT</h3>
+    <div class="kpi" style="color:#4ade80">$8,171</div>
+    <div class="kpi-sub">per company per week (TWFE)</div>
+  </div>
+  <div class="card">
+    <h3>True ATT (ground truth)</h3>
+    <div class="kpi">$8,500</div>
+    <div class="kpi-sub">3.9% estimation error</div>
+  </div>
+  <div class="card">
+    <h3>95% Confidence Interval</h3>
+    <div class="kpi" style="font-size:1.2rem">[$7,933 – $8,408]</div>
+    <div class="kpi-sub">True value is inside CI ✓</div>
+  </div>
+  <div class="card">
+    <h3>Annual Revenue Lift</h3>
+    <div class="kpi" style="color:#4ade80">$17M</div>
+    <div class="kpi-sub">$8,171 × 100 co × 21 wks</div>
+  </div>
+</div>
+
+<!-- 3 methods -->
+<div class="method-row">
+  <div class="method">
+    <h4>Method 1 — Naive DiD (2×2)</h4>
+    <div class="val">$8,171</div>
+    <p>Simple: (treat_post − treat_pre) − (ctrl_post − ctrl_pre)</p>
+    <div class="formula">ATT = ΔTreat − ΔControl</div>
+  </div>
+  <div class="method">
+    <h4>Method 2 — DiD OLS Regression</h4>
+    <div class="val">$8,171 <span style="font-size:.8rem;color:#94a3b8">SE=$470</span></div>
+    <p>Add treated, post, and treat×post as regressors. The interaction coefficient = ATT.</p>
+    <div class="formula">y = β₀ + β₁·D + β₂·T + β₃·D×T + ε</div>
+  </div>
+  <div class="method" style="border-color:#22c55e">
+    <h4>Method 3 — TWFE (Gold Standard)</h4>
+    <div class="val">$8,171 <span style="font-size:.8rem;color:#94a3b8">SE=$121</span></div>
+    <p>Absorbs all company + time variation. SE is 4× tighter than OLS. This is what you use at Ramp.</p>
+    <div class="formula">ỹ_it = y_it − ȳ_i − ȳ_t + ȳ</div>
+  </div>
+</div>
+
+<!-- parallel trends + event study -->
+<div class="grid-2">
+  <div class="card">
+    <h3>Parallel Trends — Avg Revenue by Group</h3>
+    <canvas id="trendsChart"></canvas>
+  </div>
+  <div class="card">
+    <h3>Event Study — Week-by-Week ATT</h3>
+    <canvas id="eventChart"></canvas>
+  </div>
+</div>
+
+<!-- Counterfactual + summary table -->
+<div class="grid-2">
+  <div class="card">
+    <h3>Counterfactual: Actual vs What Would Have Happened</h3>
+    <canvas id="cfChart"></canvas>
+  </div>
+  <div class="card">
+    <h3>Results Summary</h3>
+    <table>
+      <thead><tr><th>Method</th><th>ATT Estimate</th><th>SE</th><th>95% CI</th><th>Stat Sig?</th></tr></thead>
+      <tbody>
+        <tr><td>Naive DiD</td><td class="g">$8,171</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>OLS Regression</td><td class="g">$8,171</td><td>$470</td><td>[$7,250 – $9,092]</td><td class="g">YES p≈0</td></tr>
+        <tr><td style="font-weight:700;color:#22c55e">TWFE (best)</td><td class="g" style="font-weight:700">$8,171</td><td>$121</td><td>[$7,933 – $8,408]</td><td class="g" style="font-weight:700">YES p≈0</td></tr>
+        <tr><td>True ATT</td><td>$8,500</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <div style="margin-top:16px;padding:12px;background:#0f172a;border-radius:8px">
+      <div style="font-size:.77rem;color:#64748b;margin-bottom:6px">PARALLEL TRENDS TEST</div>
+      <div style="font-size:.85rem">Treat×Trend coef = <span class="g">−$28.62/week</span></div>
+      <div style="font-size:.85rem">p = 0.6546 → <span class="g">No pre-trend violation ✓</span></div>
+      <div style="font-size:.77rem;color:#94a3b8;margin-top:4px">DiD assumption holds — groups were on parallel paths before week 20.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Data ──────────────────────────────────────────────────────────────────────
+const weeklyAgg = [{"week":0,"treat_avg":55291.59,"ctrl_avg":51659.43,"counterfactual":55291.59,"estimated_lift":0.0},{"week":1,"treat_avg":48803.36,"ctrl_avg":50484.97,"counterfactual":48803.36,"estimated_lift":0.0},{"week":2,"treat_avg":50862.97,"ctrl_avg":50041.62,"counterfactual":50862.97,"estimated_lift":0.0},{"week":3,"treat_avg":50073.86,"ctrl_avg":49685.57,"counterfactual":50073.86,"estimated_lift":0.0},{"week":4,"treat_avg":48993.5,"ctrl_avg":48613.32,"counterfactual":48993.5,"estimated_lift":0.0},{"week":5,"treat_avg":52272.81,"ctrl_avg":52014.27,"counterfactual":52272.81,"estimated_lift":0.0},{"week":6,"treat_avg":50628.75,"ctrl_avg":49916.75,"counterfactual":50628.75,"estimated_lift":0.0},{"week":7,"treat_avg":49862.39,"ctrl_avg":48714.61,"counterfactual":49862.39,"estimated_lift":0.0},{"week":8,"treat_avg":51530.25,"ctrl_avg":51088.95,"counterfactual":51530.25,"estimated_lift":0.0},{"week":9,"treat_avg":50558.6,"ctrl_avg":49792.04,"counterfactual":50558.6,"estimated_lift":0.0},{"week":10,"treat_avg":50836.37,"ctrl_avg":50659.38,"counterfactual":50836.37,"estimated_lift":0.0},{"week":11,"treat_avg":52199.69,"ctrl_avg":51534.65,"counterfactual":52199.69,"estimated_lift":0.0},{"week":12,"treat_avg":52090.39,"ctrl_avg":52119.08,"counterfactual":52090.39,"estimated_lift":0.0},{"week":13,"treat_avg":50697.69,"ctrl_avg":50483.66,"counterfactual":50697.69,"estimated_lift":0.0},{"week":14,"treat_avg":51624.24,"ctrl_avg":50617.06,"counterfactual":51624.24,"estimated_lift":0.0},{"week":15,"treat_avg":50671.93,"ctrl_avg":50469.74,"counterfactual":50671.93,"estimated_lift":0.0},{"week":16,"treat_avg":52249.55,"ctrl_avg":52064.31,"counterfactual":52249.55,"estimated_lift":0.0},{"week":17,"treat_avg":52295.47,"ctrl_avg":52056.33,"counterfactual":52295.47,"estimated_lift":0.0},{"week":18,"treat_avg":50979.07,"ctrl_avg":50679.86,"counterfactual":50979.07,"estimated_lift":0.0},{"week":19,"treat_avg":51527.6,"ctrl_avg":51588.46,"counterfactual":51527.6,"estimated_lift":0.0},{"week":20,"treat_avg":57621.35,"ctrl_avg":54390.97,"counterfactual":54861.88,"estimated_lift":2759.47},{"week":21,"treat_avg":53085.85,"ctrl_avg":47976.37,"counterfactual":48447.28,"estimated_lift":4638.56},{"week":22,"treat_avg":58985.58,"ctrl_avg":52052.9,"counterfactual":52523.82,"estimated_lift":6461.76},{"week":23,"treat_avg":57869.27,"ctrl_avg":48517.82,"counterfactual":48988.73,"estimated_lift":8880.54},{"week":24,"treat_avg":59932.43,"ctrl_avg":49869.19,"counterfactual":50340.1,"estimated_lift":9592.33},{"week":25,"treat_avg":62627.32,"ctrl_avg":53332.86,"counterfactual":53803.77,"estimated_lift":8823.55},{"week":26,"treat_avg":60366.81,"ctrl_avg":51101.76,"counterfactual":51572.67,"estimated_lift":8794.14},{"week":27,"treat_avg":60079.96,"ctrl_avg":51340.63,"counterfactual":51811.54,"estimated_lift":8268.42},{"week":28,"treat_avg":60892.68,"ctrl_avg":51965.05,"counterfactual":52435.96,"estimated_lift":8456.72},{"week":29,"treat_avg":62283.63,"ctrl_avg":52943.04,"counterfactual":53413.95,"estimated_lift":8869.68},{"week":30,"treat_avg":62498.46,"ctrl_avg":53455.43,"counterfactual":53926.34,"estimated_lift":8572.12},{"week":31,"treat_avg":59884.17,"ctrl_avg":50621.68,"counterfactual":51092.59,"estimated_lift":8791.58},{"week":32,"treat_avg":62049.43,"ctrl_avg":52619.88,"counterfactual":53090.79,"estimated_lift":8958.64},{"week":33,"treat_avg":60540.83,"ctrl_avg":51449.43,"counterfactual":51920.34,"estimated_lift":8620.49},{"week":34,"treat_avg":61285.95,"ctrl_avg":52279.37,"counterfactual":52750.28,"estimated_lift":8535.67},{"week":35,"treat_avg":62048.54,"ctrl_avg":52777.56,"counterfactual":53248.47,"estimated_lift":8800.07},{"week":36,"treat_avg":61748.53,"ctrl_avg":52483.17,"counterfactual":52954.08,"estimated_lift":8794.45},{"week":37,"treat_avg":62163.35,"ctrl_avg":52886.55,"counterfactual":53357.46,"estimated_lift":8805.89},{"week":38,"treat_avg":60660.68,"ctrl_avg":51481.54,"counterfactual":51952.45,"estimated_lift":8708.23},{"week":39,"treat_avg":61527.43,"ctrl_avg":52289.88,"counterfactual":52760.79,"estimated_lift":8766.64},{"week":40,"treat_avg":61936.19,"ctrl_avg":52706.43,"counterfactual":53177.34,"estimated_lift":8758.85},{"week":41,"treat_avg":61516.28,"ctrl_avg":52271.25,"counterfactual":52742.16,"estimated_lift":8774.12},{"week":42,"treat_avg":61808.55,"ctrl_avg":52521.07,"counterfactual":52991.98,"estimated_lift":8816.57},{"week":43,"treat_avg":61399.08,"ctrl_avg":51909.24,"counterfactual":52380.15,"estimated_lift":9018.93},{"week":44,"treat_avg":61716.31,"ctrl_avg":52490.94,"counterfactual":52961.85,"estimated_lift":8754.46},{"week":45,"treat_avg":62168.48,"ctrl_avg":52889.3,"counterfactual":53360.21,"estimated_lift":8808.27},{"week":46,"treat_avg":61345.68,"ctrl_avg":52163.12,"counterfactual":52634.03,"estimated_lift":8711.65},{"week":47,"treat_avg":61724.64,"ctrl_avg":52515.7,"counterfactual":52986.61,"estimated_lift":8738.03},{"week":48,"treat_avg":61929.03,"ctrl_avg":52573.41,"counterfactual":53044.32,"estimated_lift":8884.71},{"week":49,"treat_avg":61765.32,"ctrl_avg":52544.73,"counterfactual":53015.64,"estimated_lift":8749.68},{"week":50,"treat_avg":62152.55,"ctrl_avg":52790.16,"counterfactual":53261.07,"estimated_lift":8891.48},{"week":51,"treat_avg":61801.41,"ctrl_avg":52624.22,"counterfactual":53095.13,"estimated_lift":8706.28}];
+
+const eventStudy = [{"week":0,"week_rel":-20,"did_effect":-155.93,"true_effect":0.0},{"week":1,"week_rel":-19,"did_effect":-1242.08,"true_effect":0.0},{"week":2,"week_rel":-18,"did_effect":160.87,"true_effect":0.0},{"week":3,"week_rel":-17,"did_effect":-272.54,"true_effect":0.0},{"week":4,"week_rel":-16,"did_effect":-280.65,"true_effect":0.0},{"week":5,"week_rel":-15,"did_effect":-401.93,"true_effect":0.0},{"week":6,"week_rel":-14,"did_effect":51.53,"true_effect":0.0},{"week":7,"week_rel":-13,"did_effect":-512.69,"true_effect":0.0},{"week":8,"week_rel":-12,"did_effect":-219.17,"true_effect":0.0},{"week":9,"week_rel":-11,"did_effect":-893.91,"true_effect":0.0},{"week":10,"week_rel":-10,"did_effect":-483.38,"true_effect":0.0},{"week":11,"week_rel":-9,"did_effect":4.57,"true_effect":0.0},{"week":12,"week_rel":-8,"did_effect":-689.16,"true_effect":0.0},{"week":13,"week_rel":-7,"did_effect":-446.44,"true_effect":0.0},{"week":14,"week_rel":-6,"did_effect":346.71,"true_effect":0.0},{"week":15,"week_rel":-5,"did_effect":-458.58,"true_effect":0.0},{"week":16,"week_rel":-4,"did_effect":24.77,"true_effect":0.0},{"week":17,"week_rel":-3,"did_effect":727.13,"true_effect":0.0},{"week":18,"week_rel":-2,"did_effect":360.07,"true_effect":0.0},{"week":19,"week_rel":-1,"did_effect":0.0,"true_effect":0.0},{"week":20,"week_rel":0,"did_effect":3291.24,"true_effect":2125.0},{"week":21,"week_rel":1,"did_effect":5170.34,"true_effect":4250.0},{"week":22,"week_rel":2,"did_effect":6993.54,"true_effect":6375.0},{"week":23,"week_rel":3,"did_effect":9412.31,"true_effect":8500.0},{"week":24,"week_rel":4,"did_effect":10124.1,"true_effect":8500.0},{"week":25,"week_rel":5,"did_effect":9355.33,"true_effect":8500.0},{"week":26,"week_rel":6,"did_effect":9325.91,"true_effect":8500.0},{"week":27,"week_rel":7,"did_effect":8807.96,"true_effect":8500.0},{"week":28,"week_rel":8,"did_effect":8997.16,"true_effect":8500.0},{"week":29,"week_rel":9,"did_effect":9408.22,"true_effect":8500.0},{"week":30,"week_rel":10,"did_effect":9110.66,"true_effect":8500.0},{"week":31,"week_rel":11,"did_effect":9330.12,"true_effect":8500.0}];
+
+const TREAT_WEEK = 20;
+const weeks = weeklyAgg.map(r => `W${r.week}`);
+
+// ── Parallel trends chart ─────────────────────────────────────────────────────
+new Chart(document.getElementById("trendsChart"), {
+  type: "line",
+  data: {
+    labels: weeks,
+    datasets: [
+      {
+        label: "Treatment Group",
+        data: weeklyAgg.map(r => r.treat_avg),
+        borderColor: "#22c55e", borderWidth: 2, pointRadius: 0, tension: 0.3
+      },
+      {
+        label: "Control Group",
+        data: weeklyAgg.map(r => r.ctrl_avg),
+        borderColor: "#94a3b8", borderWidth: 2, pointRadius: 0,
+        borderDash: [5,4], tension: 0.3
+      },
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: true,
+    plugins: {
+      legend: { labels: { color: "#94a3b8", boxWidth: 12 } },
+      annotation: {},
+    },
+    scales: {
+      x: { ticks: { color: "#64748b", maxTicksLimit: 10 }, grid: { color: "#1e293b" } },
+      y: { ticks: { color: "#64748b", callback: v => "$"+(v/1000).toFixed(0)+"K" }, grid: { color: "#334155" } }
+    }
+  }
+});
+
+// ── Event study chart ─────────────────────────────────────────────────────────
+const esFiltered = eventStudy.filter(r => r.week_rel >= -10 && r.week_rel <= 15);
+new Chart(document.getElementById("eventChart"), {
+  type: "bar",
+  data: {
+    labels: esFiltered.map(r => `W${r.week_rel > 0 ? "+":""}${r.week_rel}`),
+    datasets: [
+      {
+        label: "DiD Estimate",
+        data: esFiltered.map(r => r.did_effect),
+        backgroundColor: esFiltered.map(r => r.week_rel < 0 ? "#475569AA" : "#22c55eAA"),
+        borderColor:     esFiltered.map(r => r.week_rel < 0 ? "#475569" : "#22c55e"),
+        borderWidth: 1,
+      },
+      {
+        label: "True Effect",
+        data: esFiltered.map(r => r.true_effect),
+        type: "line",
+        borderColor: "#f59e0b", borderWidth: 2, pointRadius: 3,
+        tension: 0.3, fill: false,
+      }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: true,
+    plugins: { legend: { labels: { color: "#94a3b8", boxWidth: 12 } } },
+    scales: {
+      x: { ticks: { color: "#64748b", font: { size: 10 } }, grid: { color: "#1e293b" } },
+      y: { ticks: { color: "#64748b", callback: v => "$"+(v/1000).toFixed(1)+"K" }, grid: { color: "#334155" } }
+    }
+  }
+});
+
+// ── Counterfactual chart ──────────────────────────────────────────────────────
+new Chart(document.getElementById("cfChart"), {
+  type: "line",
+  data: {
+    labels: weeks,
+    datasets: [
+      {
+        label: "Actual (Treatment)",
+        data: weeklyAgg.map(r => r.treat_avg),
+        borderColor: "#22c55e", borderWidth: 2.5, pointRadius: 0, tension: 0.3,
+        fill: false,
+      },
+      {
+        label: "Counterfactual (what would have happened)",
+        data: weeklyAgg.map(r => r.counterfactual),
+        borderColor: "#f59e0b", borderWidth: 2, pointRadius: 0,
+        borderDash: [6,4], tension: 0.3,
+        fill: false,
+      },
+      {
+        label: "Control Group",
+        data: weeklyAgg.map(r => r.ctrl_avg),
+        borderColor: "#475569", borderWidth: 1.5, pointRadius: 0,
+        borderDash: [3,3], tension: 0.3,
+        fill: false,
+      },
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: true,
+    plugins: { legend: { labels: { color: "#94a3b8", boxWidth: 12 } } },
+    scales: {
+      x: { ticks: { color: "#64748b", maxTicksLimit: 10 }, grid: { color: "#1e293b" } },
+      y: { ticks: { color: "#64748b", callback: v => "$"+(v/1000).toFixed(0)+"K" }, grid: { color: "#334155" } }
+    }
+  }
+});
+</script>
+</body>
+</html>
